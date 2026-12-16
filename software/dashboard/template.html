@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECG Wrist Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d232b; --muted: #5f6b7a; --border: #dde2e8;
+  --accent: #1f5fa8; --good: #2e7d32; --fair: #c98a00; --bad: #c62828;
+  --n: #2e7d32; --s: #e07000; --v: #c62828; --ecg: #1f4e79; --grid: #e8ecf0;
+  --good-bg: rgba(46,125,50,.12); --fair-bg: rgba(201,138,0,.14); --bad-bg: rgba(198,40,40,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161b; --panel: #1b2027; --text: #e6eaef; --muted: #98a3b0; --border: #2c333d;
+    --accent: #6ea8ff; --good: #66bb6a; --fair: #f2c14e; --bad: #ef6b6b;
+    --n: #66bb6a; --s: #ffa040; --v: #ff6b6b; --ecg: #8cc4ff; --grid: #262d36;
+    --good-bg: rgba(102,187,106,.14); --fair-bg: rgba(242,193,78,.14); --bad-bg: rgba(239,107,107,.14);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161b; --panel: #1b2027; --text: #e6eaef; --muted: #98a3b0; --border: #2c333d;
+  --accent: #6ea8ff; --good: #66bb6a; --fair: #f2c14e; --bad: #ef6b6b;
+  --n: #66bb6a; --s: #ffa040; --v: #ff6b6b; --ecg: #8cc4ff; --grid: #262d36;
+  --good-bg: rgba(102,187,106,.14); --fair-bg: rgba(242,193,78,.14); --bad-bg: rgba(239,107,107,.14);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Malgun Gothic", sans-serif; }
+header { padding: 18px 24px 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+header h1 { font-size: 20px; margin: 0; }
+header .sub { color: var(--muted); }
+header .spacer { flex: 1; }
+button.theme { background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.notice { margin: 0 24px 12px; padding: 8px 12px; border-radius: 8px; background: var(--fair-bg);
+  color: var(--text); font-size: 13px; }
+main { padding: 0 24px 32px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.panel h2 { font-size: 15px; margin: 0 0 10px; }
+.panel h2 small { color: var(--muted); font-weight: normal; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.card .k { color: var(--muted); font-size: 12px; }
+.card .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .v small { font-size: 13px; color: var(--muted); font-weight: normal; }
+.card.good { border-left: 4px solid var(--good); } .card.fair { border-left: 4px solid var(--fair); }
+.card.bad { border-left: 4px solid var(--bad); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+tr.rec { cursor: pointer; }
+tr.rec:hover { background: var(--grid); }
+tr.rec.sel { background: var(--grid); box-shadow: inset 3px 0 0 var(--accent); }
+tr.skip { color: var(--muted); cursor: default; }
+.tablewrap { overflow-x: auto; }
+.tablewrap.tall { max-height: 380px; overflow-y: auto; }
+.tablewrap.tall th { position: sticky; top: 0; background: var(--panel); }
+td:first-child { white-space: nowrap; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.pill.good { background: var(--good-bg); color: var(--good); } .pill.fair { background: var(--fair-bg); color: var(--fair); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.low { background: var(--grid); color: var(--muted); }
+.qbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; min-width: 90px; background: var(--grid); }
+.qbar span { display: block; height: 100%; }
+.chart { width: 100%; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .row2 { grid-template-columns: 1fr; } header, main { padding-left: 16px; padding-right: 16px; } .notice { margin: 0 16px 12px; } }
+.muted { color: var(--muted); }
+details summary { cursor: pointer; color: var(--muted); }
+footer { padding: 0 24px 24px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">ECG Wrist Dashboard</h1>
+  <span class="sub" id="subtitle"></span>
+  <span class="spacer"></span>
+  <button class="theme" id="themeBtn" type="button">Theme</button>
+</header>
+<div class="notice" id="notice">Experimental single-lead analysis. Not a medical device and not a diagnosis.</div>
+<main>
+  <div class="cards" id="overview"></div>
+
+  <section class="panel">
+    <h2>Recordings <small>click a row to inspect it</small></h2>
+    <div class="tablewrap"><table id="recTable"></table></div>
+    <div id="sessionChart" class="chart" style="height:170px"></div>
+  </section>
+
+  <section id="detail" style="display:grid;gap:16px">
+    <div class="cards" id="detailCards"></div>
+
+    <section class="panel">
+      <h2 id="ecgTitle">Filtered ECG</h2>
+      <div id="ecgChart" class="chart" style="height:340px"></div>
+      <div class="muted" id="ecgNote" style="font-size:12px"></div>
+    </section>
+
+    <div class="row2">
+      <section class="panel">
+        <h2>Heart rate <small>per beat; line = normal-to-normal intervals</small></h2>
+        <div id="hrChart" class="chart" style="height:260px"></div>
+      </section>
+      <section class="panel">
+        <h2>Heart rate variability</h2>
+        <div class="tablewrap"><table id="hrvTable"></table></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Signal quality and arrhythmia findings <small>5 s windows · hover for reasons</small></h2>
+      <div id="timelineChart" class="chart" style="height:280px"></div>
+    </section>
+
+    <div class="row2">
+      <section class="panel">
+        <h2>Arrhythmia findings <small>rule-based, experimental</small></h2>
+        <div class="tablewrap tall"><table id="arrTable"></table></div>
+      </section>
+      <section class="panel">
+        <h2>Anomaly detector</h2>
+        <div class="tablewrap tall"><table id="anoTable"></table></div>
+      </section>
+    </div>
+
+    <section class="panel" id="rawPanel">
+      <h2>Raw ADC signal <small>AD8232 output as recorded; expected centre ≈ VREF/2</small></h2>
+      <div id="rawChart" class="chart" style="height:220px"></div>
+    </section>
+
+    <section class="panel">
+      <details><summary>Quality windows (details)</summary>
+        <div class="tablewrap tall"><table id="qTable"></table></div>
+      </details>
+    </section>
+  </section>
+</main>
+<footer id="footer"></footer>
+
+<script>
+const DATA = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (v, d = 1, unit = "") => (v === null || v === undefined || Number.isNaN(v)) ? "–" : (Number(v).toFixed(d) + unit);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const LABEL = { N: "normal", S: "premature (S)", V: "ventricular (V)" };
+let current = null;
+
+function themeInit() {
+  let t = null;
+  try { t = localStorage.getItem("ecg-theme"); } catch (e) {}
+  if (t) document.documentElement.setAttribute("data-theme", t);
+  $("themeBtn").onclick = () => {
+    const dark = document.documentElement.getAttribute("data-theme") === "dark" ||
+      (!document.documentElement.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
+    const next = dark ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("ecg-theme", next); } catch (e) {}
+    if (current) showRecording(current, false);
+    drawSession();
+  };
+}
+
+function baseLayout(extra = {}) {
+  return Object.assign({
+    margin: { l: 52, r: 14, t: 8, b: 36 },
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { color: css("--text"), size: 12 },
+    xaxis: { gridcolor: css("--grid"), zerolinecolor: css("--grid"), linecolor: css("--border") },
+    yaxis: { gridcolor: css("--grid"), zerolinecolor: css("--grid"), linecolor: css("--border") },
+    legend: { orientation: "h", y: 1.12, x: 1, xanchor: "right", bgcolor: "rgba(0,0,0,0)" },
+    hovermode: "closest",
+  }, extra);
+}
+const CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+
+function qualityFrac(r) {
+  const c = r.quality_counts || { good: 0, fair: 0, bad: 0 };
+  const n = c.good + c.fair + c.bad || 1;
+  return { good: c.good / n, fair: c.fair / n, bad: c.bad / n, n };
+}
+function qbar(r) {
+  const f = qualityFrac(r);
+  return `<div class="qbar" title="good ${Math.round(f.good*100)} %, fair ${Math.round(f.fair*100)} %, bad ${Math.round(f.bad*100)} %">
+    <span style="width:${f.good*100}%;background:var(--good)"></span><span style="width:${f.fair*100}%;background:var(--fair)"></span><span style="width:${f.bad*100}%;background:var(--bad)"></span></div>`;
+}
+function mainFinding(r) {
+  const order = ["VT", "AF", "SVT", "AVB2", "PAUSE", "BIGEMINY", "TRIGEMINY", "AVB1", "ST", "SB", "PVC", "PAC", "NSR", "UNCLASSIFIED"];
+  const codes = new Set(r.arrhythmia.map((e) => e.code));
+  const found = order.filter((c) => codes.has(c)).slice(0, 3);
+  return found.length ? found.join(", ") : "–";
+}
+
+function renderOverview() {
+  const recs = DATA.recordings.filter((r) => !r.skipped);
+  const total = recs.reduce((a, r) => a + r.duration_s, 0);
+  const beats = recs.reduce((a, r) => a + r.beats.length, 0);
+  const pooled = recs.flatMap((r) => r.hr.map((p) => p[1])).sort((a, b) => a - b);
+  const medHr = pooled.length ? pooled[Math.floor(pooled.length / 2)] : null;
+  const q = recs.reduce((a, r) => { const c = r.quality_counts; a.g += c.good; a.n += c.good + c.fair + c.bad; return a; }, { g: 0, n: 0 });
+  const sessions = new Set(DATA.recordings.map((r) => r.session)).size;
+  const cards = [
+    ["Recordings", `${recs.length}<small> / ${DATA.recordings.length} files</small>`],
+    ["Sessions", sessions],
+    ["Recorded time", `${(total / 60).toFixed(1)}<small> min</small>`],
+    ["Beats detected", beats],
+    ["Median heart rate", medHr ? `${medHr.toFixed(0)}<small> bpm, all NN beats</small>` : "–"],
+    ["Good-quality time", q.n ? `${Math.round(100 * q.g / q.n)}<small> %</small>` : "–", q.n && q.g / q.n > 0.6 ? "good" : q.n && q.g / q.n > 0.2 ? "fair" : "bad"],
+  ];
+  $("overview").innerHTML = cards.map(([k, v, c]) => `<div class="card ${c || ""}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+}
+
+function renderTable() {
+  const head = `<tr><th>File</th><th>Session · seg</th><th>Start</th><th>Duration</th><th>Beats</th><th>HR</th><th>Quality</th><th>Main findings</th><th>Dropped</th></tr>`;
+  const rows = DATA.recordings.map((r, i) => {
+    if (r.skipped) return `<tr class="skip"><td>${esc(r.name)}</td><td>${r.session} · ${r.segment}</td><td>${fmt(r.t0, 1, " s")}</td><td>${fmt(r.duration_s, 1, " s")}</td><td colspan="5">skipped: ${esc(r.reason)}</td></tr>`;
+    return `<tr class="rec" data-i="${i}"><td>${esc(r.name)}</td><td>${r.session} · ${r.segment}</td><td>${fmt(r.t0, 1, " s")}</td><td>${fmt(r.duration_s, 1, " s")}</td>
+      <td>${r.beats.length}</td><td>${fmt(r.hrv_time.mean_hr_bpm, 0, " bpm")}</td><td>${qbar(r)}</td><td>${esc(mainFinding(r))}</td><td>${r.dropped}</td></tr>`;
+  }).join("");
+  $("recTable").innerHTML = head + rows;
+  document.querySelectorAll("tr.rec").forEach((tr) => tr.onclick = () => showRecording(DATA.recordings[+tr.dataset.i]));
+}
+
+function drawSession() {
+  const recs = DATA.recordings.filter((r) => !r.skipped);
+  const sessions = [...new Set(DATA.recordings.map((r) => r.session))];
+  const traces = recs.map((r) => {
+    const f = qualityFrac(r);
+    const col = f.good > 0.6 ? css("--good") : f.good > 0.2 || f.fair > 0.5 ? css("--fair") : css("--bad");
+    return { type: "bar", orientation: "h", base: [r.t0], x: [r.duration_s], y: [`session ${r.session}`],
+      marker: { color: col, line: { color: r === current ? css("--text") : "rgba(0,0,0,0)", width: 2 } },
+      hovertemplate: `${esc(r.name)}<br>%{base:.1f}–${(r.t0 + r.duration_s).toFixed(1)} s<br>good ${Math.round(f.good * 100)} %<extra></extra>`,
+      showlegend: false, customdata: [DATA.recordings.indexOf(r)] };
+  });
+  const lay = baseLayout({ barmode: "overlay", margin: { l: 80, r: 14, t: 8, b: 36 },
+    xaxis: Object.assign(baseLayout().xaxis, { title: { text: "time since session start (s) · bar colour = signal quality" } }),
+    yaxis: Object.assign(baseLayout().yaxis, { categoryorder: "array", categoryarray: sessions.map((s) => `session ${s}`).reverse() }) });
+  Plotly.react("sessionChart", traces, lay, CFG);
+  $("sessionChart").on && $("sessionChart").removeAllListeners && $("sessionChart").removeAllListeners("plotly_click");
+  $("sessionChart").on("plotly_click", (ev) => { const i = ev.points[0].data.customdata[0]; showRecording(DATA.recordings[i]); });
+}
+
+function showRecording(r, scroll = true) {
+  current = r;
+  document.querySelectorAll("tr.rec").forEach((tr) => tr.classList.toggle("sel", DATA.recordings[+tr.dataset.i] === r));
+  const h = r.hrv_time, f = qualityFrac(r);
+  const counts = r.beats.reduce((a, b) => (a[b[1]] = (a[b[1]] || 0) + 1, a), {});
+  const offset = Math.abs(r.mean_v - r.vref / 2);
+  const cards = [
+    ["Recording", `${esc(r.name)}`],
+    ["Duration", `${fmt(r.duration_s, 1)}<small> s @ ${fmt(r.fs, 0)} SPS</small>`],
+    ["Beats", `${r.beats.length}<small> N ${counts.N || 0} · S ${counts.S || 0} · V ${counts.V || 0}</small>`],
+    ["Heart rate", `${fmt(h.mean_hr_bpm, 0)}<small> bpm (${fmt(h.min_hr_bpm, 0)}–${fmt(h.max_hr_bpm, 0)})</small>`],
+    ["RMSSD / SDNN", `${fmt(h.rmssd_ms, 0)}<small> / ${fmt(h.sdnn_ms, 0)} ms</small>`],
+    ["Good quality", `${Math.round(f.good * 100)}<small> % of ${f.n} windows</small>`, f.good > 0.6 ? "good" : f.good > 0.2 ? "fair" : "bad"],
+    ["Baseline", `${fmt(r.mean_v, 2)}<small> V (expected ≈ ${fmt(r.vref / 2, 2)})</small>`, offset > 0.6 ? "bad" : "good"],
+    ["QRS polarity", r.polarity > 0 ? "upright" : `inverted<small> shown flipped</small>`, r.polarity > 0 ? "good" : "fair"],
+  ];
+  $("detailCards").innerHTML = cards.map(([k, v, c]) => `<div class="card ${c || ""}"><div class="k">${k}</div><div class="v" style="font-size:18px">${v}</div></div>`).join("");
+  drawEcg(r); drawHr(r); drawTimeline(r); drawRaw(r);
+  renderHrv(r); renderArr(r); renderAno(r); renderQ(r);
+  drawSession();
+  if (scroll) $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function qualityShapes(r, y0 = 0, y1 = 1) {
+  const col = { good: css("--good-bg"), fair: css("--fair-bg"), bad: css("--bad-bg") };
+  return r.quality.map((w) => ({ type: "rect", xref: "x", yref: "paper", x0: w.t0, x1: w.t1, y0, y1,
+    fillcolor: col[w.label], line: { width: 0 }, layer: "below" }));
+}
+
+function drawEcg(r) {
+  const fs = r.fs, t0 = r.ecg_t0 || 0;
+  const t = r.ecg_mv.map((_, i) => +(t0 + i / fs).toFixed(4));
+  const tEnd = t0 + r.ecg_mv.length / fs;
+  const traces = [{ type: "scattergl", mode: "lines", x: t, y: r.ecg_mv, name: "ECG", line: { color: css("--ecg"), width: 1 }, hoverinfo: "skip" }];
+  const idx = (tt) => Math.min(r.ecg_mv.length - 1, Math.max(0, Math.round((tt - t0) * fs)));
+  for (const lab of ["N", "S", "V"]) {
+    const b = r.beats.filter((x) => x[1] === lab && x[0] >= t0 && x[0] <= tEnd);
+    if (!b.length) continue;
+    traces.push({ type: "scattergl", mode: "markers", name: LABEL[lab], x: b.map((x) => x[0]), y: b.map((x) => r.ecg_mv[idx(x[0])]),
+      marker: { color: css("--" + lab.toLowerCase()), size: 7 }, hovertemplate: `${LABEL[lab]} beat<br>%{x:.2f} s<extra></extra>` });
+  }
+  const view = r.public ? [t0, tEnd] : [t0, Math.min(tEnd, t0 + 10)];
+  const lay = baseLayout({ shapes: qualityShapes(r),
+    xaxis: Object.assign(baseLayout().xaxis, { title: { text: "time (s)" }, range: view, rangeslider: r.public ? undefined : { visible: true, thickness: 0.08, bgcolor: css("--grid") } }),
+    yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mV at ADC input" } }) });
+  Plotly.react("ecgChart", traces, lay, CFG);
+  $("ecgTitle").innerHTML = r.public ? `Filtered ECG <small>10 s excerpt (best-quality stretch); full signal not published</small>`
+    : `Filtered ECG <small>mains notch + 0.5–40 Hz · drag the slider or zoom · background = quality</small>`;
+  if (r.flipped) $("ecgTitle").innerHTML += ` <small>· inverted QRS, shown flipped</small>`;
+  $("ecgNote").textContent = "Beat markers: green = normal, orange = premature supraventricular (S), red = ventricular (V). Background: green / yellow / red = good / fair / bad signal quality.";
+}
+
+function drawHr(r) {
+  const traces = [
+    { type: "scatter", mode: "markers", name: "all beats", x: r.hr_all.map((p) => p[0]), y: r.hr_all.map((p) => p[1]), marker: { color: css("--muted"), size: 4 }, hovertemplate: "%{y:.0f} bpm at %{x:.1f} s<extra></extra>" },
+    { type: "scatter", mode: "lines", name: "NN", x: r.hr.map((p) => p[0]), y: r.hr.map((p) => p[1]), line: { color: css("--accent"), width: 1.6 }, hovertemplate: "%{y:.0f} bpm at %{x:.1f} s<extra></extra>" },
+  ];
+  const lay = baseLayout({ shapes: qualityShapes(r),
+    xaxis: Object.assign(baseLayout().xaxis, { title: { text: "time (s)" }, range: [0, r.duration_s] }),
+    yaxis: Object.assign(baseLayout().yaxis, { title: { text: "bpm" } }) });
+  Plotly.react("hrChart", traces, lay, CFG);
+}
+
+function drawTimeline(r) {
+  const names = DATA.arrhythmia_names;
+  const codes = Object.keys(names).filter((c) => r.arrhythmia.some((e) => e.code === c));
+  const rows = ["quality"].concat(codes);
+  const col = { good: css("--good"), fair: css("--fair"), bad: css("--bad") };
+  const traces = [];
+  for (const lab of ["good", "fair", "bad"]) {
+    const ws = r.quality.filter((w) => w.label === lab);
+    if (!ws.length) continue;
+    traces.push({ type: "bar", orientation: "h", name: lab, base: ws.map((w) => w.t0), x: ws.map((w) => w.t1 - w.t0), y: ws.map(() => "quality"),
+      marker: { color: col[lab] }, width: 0.6,
+      text: ws.map((w) => w.reasons.length ? w.reasons.join("<br>") : "no issues"),
+      hovertemplate: `${lab} %{base:.0f}–%{x:.0f} s<br>%{text}<extra></extra>`, textposition: "none" });
+  }
+  const ep = r.arrhythmia.filter((e) => e.t1 - e.t0 >= 0.5), pt = r.arrhythmia.filter((e) => e.t1 - e.t0 < 0.5);
+  if (ep.length) traces.push({ type: "bar", orientation: "h", name: "episode", base: ep.map((e) => e.t0), x: ep.map((e) => e.t1 - e.t0), y: ep.map((e) => e.code),
+    marker: { color: ep.map((e) => e.low_conf ? css("--muted") : css("--accent")) }, width: 0.5, showlegend: false,
+    text: ep.map((e) => `${esc(e.name)}<br>${esc(e.detail)}${e.low_conf ? "<br>low confidence (noisy window)" : ""}`),
+    hovertemplate: "%{text}<br>%{base:.1f} s<extra></extra>", textposition: "none" });
+  if (pt.length) traces.push({ type: "scatter", mode: "markers", name: "beat event", x: pt.map((e) => e.t0), y: pt.map((e) => e.code),
+    marker: { symbol: "line-ns-open", size: 14, line: { width: 2 }, color: pt.map((e) => e.low_conf ? css("--muted") : css("--v")) }, showlegend: false,
+    text: pt.map((e) => `${esc(e.name)}<br>${esc(e.detail)}${e.low_conf ? "<br>low confidence (noisy window)" : ""}`),
+    hovertemplate: "%{text}<br>%{x:.2f} s<extra></extra>" });
+  const lay = baseLayout({ barmode: "overlay", margin: { l: 96, r: 14, t: 8, b: 36 },
+    xaxis: Object.assign(baseLayout().xaxis, { title: { text: "time (s) · grey = low confidence" }, range: [0, r.duration_s] }),
+    yaxis: Object.assign(baseLayout().yaxis, { categoryorder: "array", categoryarray: rows.slice().reverse(), automargin: true }) });
+  $("timelineChart").style.height = Math.max(160, 70 + rows.length * 30) + "px";
+  Plotly.react("timelineChart", traces, lay, CFG);
+}
+
+function drawRaw(r) {
+  if (r.public || !r.raw_v.length) { $("rawPanel").style.display = "none"; return; }
+  $("rawPanel").style.display = "";
+  const step = r.raw_step / r.fs;
+  const traces = [{ type: "scattergl", mode: "lines", x: r.raw_v.map((_, i) => +(i * step).toFixed(3)), y: r.raw_v, line: { color: css("--muted"), width: 1 }, name: "raw", hoverinfo: "skip" }];
+  const lay = baseLayout({ shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: r.vref / 2, y1: r.vref / 2, line: { color: css("--good"), dash: "dot", width: 1.5 } }],
+    xaxis: Object.assign(baseLayout().xaxis, { title: { text: "time (s)" } }),
+    yaxis: Object.assign(baseLayout().yaxis, { title: { text: "V" }, range: [0, r.vref] }), showlegend: false });
+  Plotly.react("rawChart", traces, lay, CFG);
+}
+
+function renderHrv(r) {
+  const h = r.hrv_time, f = r.hrv_freq;
+  const rows = [
+    ["Mean / median HR", `${fmt(h.mean_hr_bpm, 1)} / ${fmt(h.median_hr_bpm, 1)} bpm`],
+    ["Min / max HR", `${fmt(h.min_hr_bpm, 0)} / ${fmt(h.max_hr_bpm, 0)} bpm`],
+    ["NN intervals used", `${h.n_nn ?? "–"} of ${h.n_beats ? h.n_beats - 1 : "–"} (${fmt((h.nn_fraction || 0) * 100, 0)} %)`],
+    ["Mean NN", fmt(h.mean_nn_ms, 0, " ms")], ["SDNN", fmt(h.sdnn_ms, 1, " ms")], ["RMSSD", fmt(h.rmssd_ms, 1, " ms")], ["pNN50", fmt(h.pnn50_pct, 1, " %")],
+    ["LF / HF power", f.lf_ms2 !== undefined ? `${fmt(f.lf_ms2, 0)} / ${fmt(f.hf_ms2, 0)} ms²` : "–"],
+    ["LF/HF ratio", f.lf_hf !== undefined ? fmt(f.lf_hf, 2) + (f.reliable ? "" : "  (record < 2 min: unreliable)") : "–"],
+  ];
+  $("hrvTable").innerHTML = rows.map(([k, v]) => `<tr><th style="width:45%">${k}</th><td>${v}</td></tr>`).join("");
+}
+
+function renderArr(r) {
+  if (!r.arrhythmia.length) { $("arrTable").innerHTML = `<tr><td class="muted">no findings</td></tr>`; return; }
+  $("arrTable").innerHTML = `<tr><th>Time</th><th>Finding</th><th>Detail</th><th></th></tr>` + r.arrhythmia.map((e) =>
+    `<tr><td>${fmt(e.t0, 1)}${e.t1 - e.t0 >= 0.5 ? "–" + fmt(e.t1, 1) : ""} s</td><td>${esc(e.name)}</td><td>${esc(e.detail)}</td>
+     <td>${e.low_conf ? '<span class="pill low">low confidence</span>' : ""}</td></tr>`).join("");
+}
+function renderAno(r) {
+  if (!r.anomalies.length) { $("anoTable").innerHTML = `<tr><td class="muted">no anomalies</td></tr>`; return; }
+  $("anoTable").innerHTML = `<tr><th>Time</th><th>Kind</th><th>Detail</th></tr>` + r.anomalies.map((e) =>
+    `<tr><td>${fmt(e.t0, 2)} s</td><td>${esc(e.kind.replace(/_/g, " "))}</td><td>${esc(e.detail)}</td></tr>`).join("");
+}
+function renderQ(r) {
+  $("qTable").innerHTML = `<tr><th>Window</th><th>Label</th><th>Mean V</th><th>Mains</th><th>Kurtosis</th><th>Beat shape r</th><th>Reasons</th></tr>` + r.quality.map((w) =>
+    `<tr><td>${fmt(w.t0, 0)}–${fmt(w.t1, 0)} s</td><td><span class="pill ${w.label}">${w.label}</span></td><td>${fmt(w.mean_v, 2)}</td><td>${fmt(w.mains * 100, 0, " %")}</td>
+     <td>${fmt(w.kurt, 1)}</td><td>${fmt(w.corr, 2)}</td><td>${esc(w.reasons.join("; ") || "–")}</td></tr>`).join("");
+}
+
+function init() {
+  themeInit();
+  if (!DATA) { document.body.innerHTML = "<p style='padding:24px'>No data embedded. Build this page with ecg_dashboard.py.</p>"; return; }
+  if (typeof Plotly === "undefined") { $("notice").textContent = "Charts need plotly.js from cdn.jsdelivr.net; check the internet connection and reload."; return; }
+  $("title").textContent = `ECG Wrist Dashboard · ${DATA.title}`;
+  $("subtitle").textContent = `generated ${DATA.generated} · mains ${DATA.mains} Hz${DATA.public ? " · public version (results only)" : ""}`;
+  if (DATA.public) $("notice").textContent = "Public results version: analysis results plus one 10 s filtered excerpt per recording; the raw signal is not included. Experimental single-lead analysis, not a medical device and not a diagnosis.";
+  $("footer").textContent = "ECG_Wrist · AD8232 → ADS1220 → STM32F411 → microSD · analysis: Pan-Tompkins QRS, HRV, per-window quality, rule-based arrhythmia classifier (algorithm/).";
+  renderOverview(); renderTable(); drawSession();
+  const recs = DATA.recordings.filter((r) => !r.skipped);
+  if (recs.length) {
+    const best = recs.reduce((a, b) => (b.beats.length > a.beats.length ? b : a));
+    showRecording(best, false);
+  } else $("detail").style.display = "none";
+}
+init();
+</script>
+</body>
+</html>
